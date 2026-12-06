@@ -1060,15 +1060,37 @@ void Overlay::LoadAllTexturesResources(ID3D12Device *device) {
             std::ifstream file(assetPackDir + fileName, std::ios::binary | std::ios::ate);
             if (file.is_open()) {
                 const std::streamsize fileSize = file.tellg();
-                if (fileSize > 0) {
+                constexpr std::streamsize MAX_TEXTURE_FILE_SIZE = 4 * 1024 * 1024;
+                constexpr int MAX_TEXTURE_DIMENSION = 4096;
+                constexpr int64_t MAX_TEXTURE_PIXELS = 1024 * 1024;
+                    
+                if (fileSize > 0 && fileSize <= MAX_TEXTURE_FILE_SIZE) {
                     std::vector<unsigned char> fileData(static_cast<size_t>(fileSize));
                     file.seekg(0);
                     file.read(reinterpret_cast<char *>(fileData.data()), fileSize);
-                    if (file.good() && LoadTextureFromMemory(fileData.data(), fileData.size(), device, checkHandle(srvCpuHandle), textureInfo, Config::opacity, grayscale)) {
-                        Logger::Info(std::format("Loaded texture from asset pack: {}", fileName));
-                        return true;
+
+                    int width = 0, height = 0, channels = 0;
+                    const bool validImage = file.good() && stbi_info_from_memory(
+                        fileData.data(), static_cast<int>(fileData.size()),
+                        &width, &height, &channels
+                    );
+                    const bool validWidth = width > 0 && width <= MAX_TEXTURE_DIMENSION;
+                    const bool validHeight = height > 0 && height <= MAX_TEXTURE_DIMENSION;
+                    const bool validPixelCount = static_cast<int64_t>(width) * height <= MAX_TEXTURE_PIXELS;
+
+                    if (validImage && validWidth && validHeight && validPixelCount) {
+                        const bool loaded = LoadTextureFromMemory(fileData.data(), fileData.size(), device, checkHandle(srvCpuHandle), textureInfo, Config::opacity, grayscale);
+                        if (loaded) {
+                            Logger::Info(std::format("Loaded texture from asset pack: {}", fileName));
+                            return true;
+                        } else {
+                            Logger::Error(std::format("Failed to load texture from asset pack, falling back to bundled texture: {}", fileName));
+                        }
+                    } else {
+                        Logger::Error(std::format("Invalid texture found, falling back to bundled texture: {}", fileName));
                     }
-                    Logger::Error(std::format("Failed to load texture from asset pack, falling back to bundled texture: {}", fileName));
+                } else {
+                    Logger::Error(std::format("Texture with invalid file size ({} bytes), falling back to bundled texture: {}", fileSize, fileName));
                 }
             }
         }
