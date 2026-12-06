@@ -6,6 +6,7 @@
 #include "globals.h"
 
 #include <regex>
+#include <climits>
 #include <cmath>
 #include <toml.hpp>
 
@@ -15,32 +16,16 @@ namespace {
 
 // Checks whether the string is valid UTF-8 (required by the TOML parser).
 bool IsValidUtf8(const std::string& text) {
-    size_t i = 0;
-    while (i < text.size()) {
-        const unsigned char c = static_cast<unsigned char>(text[i]);
-        size_t extra = 0;
-        if (c < 0x80) {
-            extra = 0;
-        } else if ((c & 0xE0) == 0xC0) {
-            extra = 1;
-        } else if ((c & 0xF0) == 0xE0) {
-            extra = 2;
-        } else if ((c & 0xF8) == 0xF0) {
-            extra = 3;
-        } else {
-            return false;
-        }
-        if (i + extra >= text.size()) {
-            return false;
-        }
-        for (size_t j = 1; j <= extra; j++) {
-            if ((static_cast<unsigned char>(text[i + j]) & 0xC0) != 0x80) {
-                return false;
-            }
-        }
-        i += extra + 1;
+    if (text.empty()) {
+        return true;
     }
-    return true;
+    if (text.size() > INT_MAX) {
+        Logger::Error("Text size exceeds INT_MAX, unable to validate UTF-8");
+        return false;
+    }
+
+    const int result = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    return result  > 0;
 }
 
 // Reads the config file as UTF-8. Comments written in a legacy ANSI code page
